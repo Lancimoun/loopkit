@@ -36,6 +36,6 @@ Because the transcript is the wrong place for memory. Long-running agents suffer
 
 ## Provenance
 
-Extracted from a real day-one build: 13 iterations, 13 commits across 5 repos, a 3-agent portfolio audit, 2 verify-skills, and a CI failure caught and fixed on the real runner — written up in `docs/Loop-Engineering-Experience-Report.pdf`. Patterns it stands on: Ralph loops (ghuntley.com/ralph), ACE delta-updates (arXiv:2510.04618), Voyager skill libraries (arXiv:2305.16291), Anthropic's multi-agent economics, MAST failure taxonomy (arXiv:2503.13657).
+Extracted from a real day-one build: 14 iterations, 10 commits across 6 repos, a 3-agent portfolio audit, 2 verify-skills, a CI failure caught and fixed on the real runner — and this very sentence corrected by the loop's own audit step after it originally over-claimed the commit count — written up in `docs/Loop-Engineering-Experience-Report.pdf`. Patterns it stands on: Ralph loops (ghuntley.com/ralph), ACE delta-updates (arXiv:2510.04618), Voyager skill libraries (arXiv:2305.16291), Anthropic's multi-agent economics, MAST failure taxonomy (arXiv:2503.13657).
 
 MIT. Built by [Lance Jilliard Galicia](https://github.com/Lancimoun) with Claude Code.

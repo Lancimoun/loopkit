@@ -1,5 +1,8 @@
 # LOOPKIT
 
+[![CI](https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **A file-based operating system for self-improving autonomous work loops in Claude Code.**
 
 You give the loop a mandate ("maintain my projects, research daily, ship, draft — never post"). LOOPKIT gives it a memory, a conscience, and a report card — five plain-Markdown files that survive any crash, any session death, any context loss:

@@ -1,0 +1,26 @@
+name: LOOPKIT CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  readme-truth:
+    # LOOPKIT ships no code, so there is no test suite in the usual sense. Its
+    # product IS the documentation, which makes the README a production surface
+    # and drift the only real defect: rename a template, add a sixth file, edit
+    # "five" in one place and not the other, and the repo lies to whoever clones
+    # it next. Nothing else would catch that.
+    #
+    # This is LOOPKIT's own README-truth rule enforced on LOOPKIT. A project that
+    # tells loops "grep the README for claims your change just contradicted" and
+    # cannot do it to itself is the unfalsifiable claim its doctrine #2 rejects.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Stdlib only, no install — the same guarantee the templates make.
+      - name: README must match the templates it ships
+        run: python -m unittest discover tests -v

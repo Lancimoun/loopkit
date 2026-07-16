@@ -1,0 +1,4 @@
+# Python bytecode — CI runs `python -m unittest discover tests`, which compiles
+# the checks and leaves this behind. It is build output, not source.
+__pycache__/
+*.py[cod]

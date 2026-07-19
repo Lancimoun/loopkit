@@ -27,7 +27,7 @@ Because the transcript is the wrong place for memory. Long-running agents suffer
 4. **Recurring lessons become skills** — procedural memory with trigger-style descriptions and a Gotchas section grown from real failures.
 5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer.
 6. **One unit of verified work per iteration; test-gated commits.**
-7. **The log is audited independently** — the loop doesn't grade its own homework.
+7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, the mandated `shipped/learned/kaizen/queue` per entry, a briefing that isn't stale); the loop doesn't grade its own homework.
 8. **Caps are the real stop** — cadence and token budgets enforced; completion claims advisory.
 
 ## Quickstart

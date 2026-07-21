@@ -1,44 +1,83 @@
-# LOOPKIT
+<h1 align="center">LOOPKIT</h1>
 
-[![CI](https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<p align="center"><strong>A file-based operating system for self-improving autonomous work loops in Claude Code.</strong><br/>
+Give an agent a mandate. LOOPKIT gives it a memory, a conscience, and a report card — five plain-Markdown files that survive any crash, session death, or context loss.</p>
 
-**A file-based operating system for self-improving autonomous work loops in Claude Code.**
+<p align="center">
+  <a href="https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml"><img src="https://github.com/Lancimoun/loopkit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/dependencies-zero%20(stdlib)-5ed7bd?style=flat-square" alt="Zero dependencies">
+  <img src="https://img.shields.io/badge/format-plain%20Markdown-8b5cf6?style=flat-square" alt="Plain Markdown">
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License: MIT">
+</p>
 
-You give the loop a mandate ("maintain my projects, research daily, ship, draft — never post"). LOOPKIT gives it a memory, a conscience, and a report card — five plain-Markdown files that survive any crash, any session death, any context loss:
+<p align="center">
+  <a href="#the-five-files">The five files</a> ·
+  <a href="#why-files">Why files</a> ·
+  <a href="#the-doctrine">The doctrine</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#provenance">Provenance</a>
+</p>
+
+---
+
+## The problem
+
+You want an AI agent to work on your behalf for days — *"maintain my projects, research daily, ship, draft — never post."* But the transcript is the wrong place for memory. Long-running agents suffer **context rot**, compaction silently erases in-context rules, and self-reported progress **drifts** away from reality.
+
+LOOPKIT moves the agent's memory, rules, and scorecard **onto disk**, where a crash cannot touch them and every iteration re-reads them fresh.
+
+## The five files
+
+Copy `template/` into `<your-hub>/LOOP/`. That is the whole system — no runtime, no dependencies, nothing to install.
 
 | File | Role |
 |---|---|
-| `CHARTER.md` | The law: mandate, hard rails, operating doctrine, the owner's schedule, token budget |
-| `LOG.md` | Append-only history: every iteration scored `shipped / learned / kaizen / queue`, with a pinned Morning Briefing of decisions only the human can make |
-| `FLEET.md` | State: every project graded A–F; grades order the work queue |
-| `GOLDEN.md` | The exam: frozen regression tasks with verifiable pass criteria — "getting better" as a number, not a feeling |
-| `CAPTIONS.md` | The airlock: everything meant for the public (posts, announcements) drafts here and never leaves without the human |
+| `CHARTER.md` | The law — mandate, hard rails, operating doctrine, the owner's schedule, token budget |
+| `LOG.md` | Append-only history — every iteration scored `shipped / learned / kaizen / queue`, with a pinned Morning Briefing of decisions only the human can make |
+| `FLEET.md` | State — every project graded A–F; grades order the work queue |
+| `GOLDEN.md` | The exam — frozen regression tasks with verifiable pass criteria, so "getting better" is a number, not a feeling |
+| `CAPTIONS.md` | The airlock — everything meant for the public drafts here and **never leaves without the human** |
 
 ## Why files?
 
-Because the transcript is the wrong place for memory. Long-running agents suffer context rot, compaction erases in-context rules, and self-reported progress drifts. Disk is truth: every iteration re-reads the files fresh, appends rather than rewrites (context collapse is real — arXiv:2510.04618), and gets audited against actual repo state by an independent read-only agent weekly.
+Disk is truth. Every iteration re-reads the files with fresh eyes, **appends** rather than rewrites (context collapse is real — [arXiv:2510.04618](https://arxiv.org/abs/2510.04618)), and gets audited against actual repo state by an independent read-only step. The transcript is never load-bearing, so a compaction or a dead session costs nothing.
 
-## The doctrine (research-grounded, day-one battle-tested)
+## The doctrine
+
+Research-grounded, and battle-tested on day one.
 
 1. **Disk is truth** — fresh eyes each iteration; the transcript is never load-bearing.
-2. **Self-critique only counts with an external signal** — a lesson is logged only when attached to a green test, a landed push, a revert (arXiv:2310.01798 says ungrounded reflection adds noise).
+2. **Self-critique only counts with an external signal** — a lesson is logged only when attached to a green test, a landed push, or a revert ([arXiv:2310.01798](https://arxiv.org/abs/2310.01798): ungrounded reflection adds noise).
 3. **Append, never rewrite, memory files.**
 4. **Recurring lessons become skills** — procedural memory with trigger-style descriptions and a Gotchas section grown from real failures.
 5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer.
 6. **One unit of verified work per iteration; test-gated commits.**
-7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, the mandated `shipped/learned/kaizen/queue` per entry, a briefing that isn't stale); the loop doesn't grade its own homework.
-8. **Caps are the real stop** — cadence and token budgets enforced; completion claims advisory.
+7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, the mandated `shipped/learned/kaizen/queue` per entry, a briefing that isn't stale). The loop does not grade its own homework.
+8. **Caps are the real stop** — cadence and token budgets are enforced; completion claims are advisory.
 
 ## Quickstart
 
-1. Copy `template/` files into `<your-hub>/LOOP/`, fill the bracketed sections of `CHARTER.md` (mandate, rails, schedule, budget).
-2. Add the standing-mandate stanza from `template/CLAUDE.snippet.md` to your project's `CLAUDE.md` so any future session self-bootstraps.
-3. Start it: `/loop` + your mandate (self-paced), or an interval (`/loop 25m …`). The loop reads `LOG.md`, works the `FLEET.md` queue, logs, and re-arms.
-4. Batch every human decision into the Morning Briefing. Never let the loop block on you.
+```bash
+# 1. Copy the five files into your project hub
+cp -r loopkit/template/ <your-hub>/LOOP/
+```
+
+2. Fill the bracketed sections of `CHARTER.md` — mandate, rails, schedule, budget.
+3. Add the standing-mandate stanza from `template/CLAUDE.snippet.md` to your project's `CLAUDE.md`, so any future session self-bootstraps.
+4. Start it: `/loop` + your mandate (self-paced), or an interval (`/loop 25m …`). The loop reads `LOG.md`, works the `FLEET.md` queue, logs its scorecard, and re-arms.
+5. Batch every human decision into the Morning Briefing. **Never let the loop block on you.**
+
+## What CI enforces
+
+The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against.
 
 ## Provenance
 
-Extracted from a real day-one build: 14 iterations, 10 commits across 6 repos, a 3-agent portfolio audit, 2 verify-skills, a CI failure caught and fixed on the real runner — and this very sentence corrected by the loop's own audit step after it originally over-claimed the commit count — written up in `docs/Loop-Engineering-Experience-Report.pdf`. Patterns it stands on: Ralph loops (ghuntley.com/ralph), ACE delta-updates (arXiv:2510.04618), Voyager skill libraries (arXiv:2305.16291), Anthropic's multi-agent economics, MAST failure taxonomy (arXiv:2503.13657).
+Extracted from a real day-one build: **14 iterations, 10 commits across 6 repos**, a 3-agent portfolio audit, 2 verify-skills, and a CI failure caught and fixed on the real runner — and *this very sentence* was corrected by the loop's own audit step after it originally over-claimed the commit count. The full write-up is in [`docs/Loop-Engineering-Experience-Report.pdf`](docs/Loop-Engineering-Experience-Report.pdf).
 
-MIT. Built by [Lance Jilliard Galicia](https://github.com/Lancimoun) with Claude Code.
+Patterns it stands on: Ralph loops ([ghuntley.com/ralph](https://ghuntley.com/ralph)), ACE delta-updates ([arXiv:2510.04618](https://arxiv.org/abs/2510.04618)), Voyager skill libraries ([arXiv:2305.16291](https://arxiv.org/abs/2305.16291)), Anthropic's multi-agent economics, and the MAST failure taxonomy ([arXiv:2503.13657](https://arxiv.org/abs/2503.13657)).
+
+---
+
+<p align="center"><sub>MIT · Built by <a href="https://github.com/Lancimoun">Architect L.</a> with Claude Code</sub></p>

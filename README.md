@@ -16,6 +16,7 @@ Give an agent a mandate. LOOPKIT gives it a memory, a conscience, and a report c
   <a href="#why-files">Why files</a> ·
   <a href="#the-doctrine">The doctrine</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#the-graph-layer">The Graph layer</a> ·
   <a href="#provenance">Provenance</a>
 </p>
 
@@ -68,9 +69,19 @@ cp -r loopkit/template/ <your-hub>/LOOP/
 4. Start it: `/loop` + your mandate (self-paced), or an interval (`/loop 25m …`). The loop reads `LOG.md`, works the `FLEET.md` queue, logs its scorecard, and re-arms.
 5. Batch every human decision into the Morning Briefing. **Never let the loop block on you.**
 
+## The Graph layer
+
+*Optional. The five files run the open-ended outer Loop; reach for this only when a sub-objective has structure the Loop shouldn't have to re-derive.*
+
+Some objectives aren't open-ended — they have a **known decomposition** with real dependencies, and steps only a human may authorize (a production deploy, anything in the `CAPTIONS.md` airlock). For those, wrap the sub-objective in a **Graph of Loops**: the Graph holds the structure and invariants; inside a node, a Loop does the open-ended work — write, test, revise — and hands back only once its exit check passes. *The Graph never writes the code; the Loop never decides the route.*
+
+One stdlib file — [`tools/graph.py`](tools/graph.py) — enforces the rule that makes this safe: **every edge is gated.** A node can't unblock its successors until its own gate passes, so a failing node short-circuits everything downstream (`BLOCKED`, never run) instead of letting a bad result flow on. A `gated=True` node is one the engine *won't run itself* — it reports `AWAITING` and waits for the human to release it by name. The invariants are pinned in both directions by [`tests/test_graph.py`](tests/test_graph.py), under the same CI.
+
+**Outer Loop; inner Graphs of Loops** — don't graph-ify the maintenance mandate itself. The full pattern, with a worked release-pipeline example, is in [`docs/graph-of-loops.md`](docs/graph-of-loops.md).
+
 ## What CI enforces
 
-The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against.
+The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against. The optional Graph engine ships with its own invariant tests (`tests/test_graph.py`), discovered by the same `unittest` run.
 
 ## Provenance
 

@@ -75,7 +75,13 @@ cp -r loopkit/template/ <your-hub>/LOOP/
 
 Some objectives aren't open-ended — they have a **known decomposition** with real dependencies, and steps only a human may authorize (a production deploy, anything in the `CAPTIONS.md` airlock). For those, wrap the sub-objective in a **Graph of Loops**: the Graph holds the structure and invariants; inside a node, a Loop does the open-ended work — write, test, revise — and hands back only once its exit check passes. *The Graph never writes the code; the Loop never decides the route.*
 
-One stdlib file — [`tools/graph.py`](tools/graph.py) — enforces the rule that makes this safe: **every edge is gated.** A node can't unblock its successors until its own gate passes, so a failing node short-circuits everything downstream (`BLOCKED`, never run) instead of letting a bad result flow on. A `gated=True` node is one the engine *won't run itself* — it reports `AWAITING` and waits for the human to release it by name. The invariants are pinned in both directions by [`tests/test_graph.py`](tests/test_graph.py), under the same CI.
+One stdlib file — [`tools/graph.py`](tools/graph.py) — enforces the rule that makes this safe: **every edge is gated.** A node can't unblock its successors until its own gate passes, so a failing node short-circuits everything downstream (`BLOCKED`, never run) instead of letting a bad result flow on. A `gated=True` node is default-denied: it reports `AWAITING` until a trusted caller supplies a reviewed node name in the explicit authorization set. The engine validates that set but does not authenticate the human; that remains the caller's boundary.
+
+The graph seals its reviewed plan before callbacks run, retains passed in-memory state so an authorized resume cannot rebuild or redeploy twice, validates every gate result, and requires an explicit `reset()` for a fresh execution. Those invariants are pinned in both directions by [`tests/test_graph.py`](tests/test_graph.py), while [`examples/release_graph.py`](examples/release_graph.py) is an executable, provider-free release simulation under the same CI.
+
+This is a scheduling guard, not a code sandbox. Node callbacks are trusted,
+same-process code; the caller must keep a gated side effect inside its gated node
+and obtain the authorization set from an authenticated approval boundary.
 
 **Outer Loop; inner Graphs of Loops** — don't graph-ify the maintenance mandate itself. The full pattern, with a worked release-pipeline example, is in [`docs/graph-of-loops.md`](docs/graph-of-loops.md).
 

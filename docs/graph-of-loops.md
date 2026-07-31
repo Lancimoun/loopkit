@@ -10,10 +10,11 @@ For those, a bare Loop is the wrong tool: it re-derives the structure every
 iteration and can wander. The pattern for a bounded, structured sub-objective is a
 **Graph of Loops**:
 
-> The **Graph** owns structure, state, and invariants (what must stay true, what's
-> done, what's next). Inside specific nodes, a **Loop** does the open-ended part —
-> write, test, revise until it passes — then hands its output *back* to the Graph.
-> The Graph never writes the code; the Loop never decides the route.
+> The **Graph** owns structure, in-memory execution state, and invariants (what
+> must stay true, what's done, what's next). Inside specific nodes, a **Loop** does
+> the open-ended part — write, test, revise until it passes — then hands its output
+> *back* to the Graph. The Graph never writes the code; the Loop never decides the
+> route.
 
 This layer is **optional** and self-contained: one stdlib file, [`tools/graph.py`](../tools/graph.py),
 proven by [`tests/test_graph.py`](../tests/test_graph.py) under the same CI. You do
@@ -27,47 +28,61 @@ cannot unblock its successors — until its own exit check passes.** A failing n
 bad result flow on. "The system doesn't go off the rails" is therefore a
 mechanical property, not a hope.
 
-Node states: `PASSED` (gate passed → successors unblock) · `FAILED` (gate failed →
-downstream `BLOCKED`) · `BLOCKED` (an upstream node didn't pass, so this never ran)
-· `AWAITING` (a gated node the human hasn't authorized).
+Node states: `PASSED` (gate passed once, retained until `reset()`, successors
+unblock) · `FAILED` (gate failed → downstream `BLOCKED`) · `BLOCKED` (an upstream
+node didn't pass, so this never ran) · `AWAITING` (a gated node the caller has not
+authorized).
 
-## The human gate is a first-class node kind
+## A human gate is a caller-controlled node kind
 
-A node marked `gated=True` is one the engine **will not run itself** — a Human
-Validation Zone. It reports `AWAITING` and pauses the branch there until the human
-names it in `authorize`. This turns LOOPKIT's standing rule — *"surface it, don't
-do it unprompted"* (the `CAPTIONS.md` airlock, a production deploy, anything
-irreversible) — from a thing a driver must remember into a property of the graph.
+A node marked `gated=True` is one the engine **will not run by default**. It reports
+`AWAITING` until a trusted caller names it in the explicit `authorize` set. The
+engine validates that set and default-denies the action; it does **not** authenticate
+who supplied the set. The driver must populate it only from a reviewed human
+approval boundary. Once released, the node's body still has to run and its
+independent exit gate still has to pass.
+
+The gate controls Graph scheduling; it is not a sandbox for hostile code.
+Callbacks are trusted, same-process code. Keep a sensitive side effect inside its
+gated node rather than handing its callable to another node, and put the Graph
+driver behind the authenticated approval boundary.
+
+Within one `Graph` instance, passed nodes are retained. A dry run followed by an
+authorized resume therefore does not rebuild the reviewed artifact or repeat a
+passed deployment. `reset()` is the explicit way to start a fresh execution. This
+state is in memory; a new process creates a new execution.
 
 ## A worked example: a release pipeline
 
-Nothing project-specific — just the shape. Build and test run themselves; the
-deploy is human-gated; a smoke check gates the whole thing behind it.
+The repository ships a provider-free executable simulation at
+[`examples/release_graph.py`](../examples/release_graph.py). Its "deployment"
+changes only an in-memory dictionary, while the shape matches a real pipeline:
+build and test run, deploy waits at the caller-controlled gate, and smoke stays
+blocked behind it.
 
 ```python
-from graph import Node, Graph
+from examples.release_graph import make_release_graph
 
-g = Graph("release")
-g.add(Node("build",  gate=lambda: (compile_ok(), "compiled")))
-g.add(Node("test",   gate=lambda: (suite_green(), "suite"), deps=["build"]))
-g.add(Node("deploy", gate=lambda: (True, "shipped"),
-           gated=True, why="touches production", deps=["test"]))
-g.add(Node("smoke",  gate=lambda: (health_ok(), "healthy"), deps=["deploy"]))
-
-# Dry run — no authorization. The safe thing happens on its own:
+# Dry run: build and test execute; the gated operation does not.
+g, evidence, events = make_release_graph()
 result = g.run()
 #   build  PASSED,  test  PASSED,
-#   deploy AWAITING (the human owns this edge),
+#   deploy AWAITING (the trusted caller owns this edge),
 #   smoke  BLOCKED  (nothing downstream of an un-run gate proceeds)
+assert events == ["build", "test"]
+assert evidence["deployed"] is False
 
-# The human reviews, then releases exactly one edge:
+# After a reviewed human approval, the trusted caller releases exactly one edge.
 result = g.run(authorize={"deploy"})
-#   now deploy runs and smoke gates the result
+#   passed build/test are not replayed; deploy and smoke each run once
+assert events == ["build", "test", "deploy", "smoke"]
+assert evidence["healthy"] is True
 ```
 
-The dry run is the point: a graph that is *ready* and touches *nothing*. If `test`
-had failed, `deploy` would never reach `AWAITING` at all — it would be `BLOCKED`,
-and no amount of authorization could push a broken build to production.
+Run it with `python -m examples.release_graph`. The dry run is the point: a graph
+that is *ready* and touches no caller-gated operation. If `test` had failed,
+`deploy` would never reach `AWAITING` at all — it would be `BLOCKED`, and no
+authorization could push a broken build to production.
 
 ## What is a Graph, what stays a Loop
 
@@ -89,12 +104,16 @@ Node(name, gate, run=None, deps=(), gated=False, why="")
 #   gate:  () -> (ok: bool, detail: str)   the exit criterion the Graph enforces
 #   run:   () -> None                       the Loop body (may iterate internally)
 #   deps:  names of nodes that must PASS first
-#   gated: engine won't run() it — AWAITING until named in authorize=
+#   gated: engine default-denies it — AWAITING until a trusted caller authorizes
 
-Graph(name).add(node).run(authorize=frozenset())   # -> {name: (state, detail)}
-Graph.summary(result)                                # -> (done: bool, counts: dict)
+g = Graph(name).add(node)
+g.run(authorize=frozenset())                       # -> {name: (state, detail)}
+g.reset()                                           # fresh execution, same plan
+Graph.summary(result)                               # -> (done: bool, counts: dict)
 ```
 
 Topological (Kahn's), dependency-gated, short-circuiting, cycle- and
-missing-dependency-refusing. Stdlib only; the side effects live in the node
-bodies you write.
+missing-dependency-refusing. The reviewed plan is sealed before callbacks run;
+gate results must be exactly `(bool, str)`; authorization must be an explicit set
+of gated node names. Stdlib only; the side effects live in the node bodies you
+write.

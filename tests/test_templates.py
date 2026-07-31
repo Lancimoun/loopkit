@@ -1,11 +1,11 @@
 """LOOPKIT self-check: the README must not lie about the templates.
 
-LOOPKIT ships no code -- it is five Markdown templates and a README explaining
-them. So the thing that rots here is not a failing function, it is DRIFT: rename
-a template, add a sixth file, change "five" to "six" in one place and not the
-other, and the repo quietly starts lying to whoever clones it. Nothing catches
-that. A repo whose entire product is documentation has documentation as its
-production surface.
+LOOPKIT ships stdlib control code plus five Markdown templates and a README
+explaining them. Documentation drift is still a production bug: rename a
+template, add a sixth file, change "five" to "six" in one place and not the
+other, and the repo quietly starts lying to whoever clones it. Nothing else
+catches that. A repo whose product includes operating doctrine has documentation
+as a production surface.
 
 This is LOOPKIT's own README-truth rule, applied to LOOPKIT. The charter it
 ships tells the loop: "after a feature ships, grep the README for claims that

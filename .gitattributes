@@ -1,0 +1,19 @@
+# Keep git's line-ending conversion away from bytes that are not text.
+#
+# `core.autocrlf=true` is common on Windows, and on checkout it rewrites LF to
+# CRLF in anything git believes is text. Git guessed "text" for the experience
+# report PDF -- it warned exactly that while this file was being committed -- and
+# a single such checkout silently corrupts the artifact the README cites as its
+# evidence. This is not hypothetical: this same PDF was corrupted once before, by
+# 143 bytes, in another clone that lacked this rule.
+#
+# The repo is otherwise plain Markdown and stdlib Python, so text handling stays
+# automatic; only the binary payloads are pinned.
+* text=auto
+
+*.pdf binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary

@@ -33,3 +33,25 @@ On a usage-limit error: pause gracefully, resume on window reset, never retry-sp
 - Do one meaningful unit of work. Verify it (tests / real runner / live probe) before calling it done.
 - Append a LOG.md entry: `shipped / learned / kaizen / queue`.
 - Re-arm the next iteration. Stop when [OWNER] says stop.
+
+## Concurrency guard (only needed once more than one driver can run)
+A cron heartbeat plus an interactive session is two writers, and doctrine #5 says
+serialize them. One file does it: `LOOP/.iteration.lock`.
+
+- **Take it atomically** before doing any work. If it already exists and is
+  younger than [30] minutes, another driver is mid-flight: skip this fire, log
+  nothing, exit. A skip is the guard working, not an error.
+- **Release it only AFTER the LOG scorecard is appended** — never before, or a
+  crash between the two leaves a lock over finished work.
+- Record enough to reason about it: `iteration=`, `owner=`, `state=`, and a
+  `resume=` line saying what a successor should pick up.
+- **A recorded PID is NOT a liveness signal.** It belongs to the shell that wrote
+  the lock and exited milliseconds later, so a PID check reports "not running"
+  for *every* lock — including live ones — and hands you a green light to
+  collide. Judge liveness by lock **age** plus **evidence of activity** (recent
+  commits, recent file mtimes).
+- **Gitignore the lock** (it is runtime state, not memory) — and precisely
+  because it is gitignored, no diff or review will ever show it went stale, so
+  audit it: `python tools/audit_lock.py LOOP/`. A lock naming an iteration the
+  LOG already records COMPLETE is *provably* orphaned, which is a fact rather
+  than a guess about age.

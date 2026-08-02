@@ -52,7 +52,7 @@ Research-grounded, and battle-tested on day one.
 2. **Self-critique only counts with an external signal** — a lesson is logged only when attached to a green test, a landed push, or a revert ([arXiv:2310.01798](https://arxiv.org/abs/2310.01798): ungrounded reflection adds noise).
 3. **Append, never rewrite, memory files.**
 4. **Recurring lessons become skills** — procedural memory with trigger-style descriptions and a Gotchas section grown from real failures.
-5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer.
+5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer. Once a cron heartbeat *and* an interactive session can both run, "one writer" needs a mechanism: `CHARTER.template.md` specifies the `.iteration.lock` protocol, and `tools/audit_lock.py` enforces it — a lock naming an iteration the log already records COMPLETE is *provably* orphaned, which beats guessing from age. (A recorded PID is never a liveness signal: it belongs to the shell that wrote the lock and exited milliseconds later, so it reports "not running" for every lock, live ones included.)
 6. **One unit of verified work per iteration; test-gated commits.**
 7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, the mandated `shipped/learned/kaizen/queue` per entry, a briefing that isn't stale). The loop does not grade its own homework.
 8. **Caps are the real stop** — cadence and token budgets are enforced; completion claims are advisory.
@@ -87,7 +87,7 @@ and obtain the authorization set from an authenticated approval boundary.
 
 ## What CI enforces
 
-The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against. The optional Graph engine ships with its own invariant tests (`tests/test_graph.py`), discovered by the same `unittest` run.
+The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against. The optional Graph engine ships with its own invariant tests (`tests/test_graph.py`), and the concurrency guard's auditor with its own (`tests/test_audit_lock.py`) — both discovered by the same `unittest` run. The lock tests deliberately pin the *discriminating pair*: a **fresh** lock over an already-COMPLETE iteration is caught, while an **old** lock over an unfinished one is not — an age-threshold implementation gets both wrong, and either mistake is expensive (a collision, or a loop deadlocked on a lock nobody holds).
 
 ## Provenance
 

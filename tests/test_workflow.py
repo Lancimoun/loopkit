@@ -15,6 +15,8 @@ class WorkflowContract(unittest.TestCase):
         self.assertIn("actions/setup-python@v7", WORKFLOW)
 
     def test_ci_exercises_the_advertised_python_floor(self):
+        self.assertIn('os: [ubuntu-latest, windows-latest]', WORKFLOW)
+        self.assertIn("runs-on: ${{ matrix.os }}", WORKFLOW)
         self.assertIn('python-version: ["3.11", "3.12"]', WORKFLOW)
         self.assertIn("python-version: ${{ matrix.python-version }}", WORKFLOW)
 

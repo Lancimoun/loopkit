@@ -1,153 +1,282 @@
-"""Audit a loop's concurrency guard. A lock must not outlive the iteration that took it.
+"""Audit LOOPKIT's canonical concurrency lease without changing it.
 
-Why this exists
----------------
-LOOPKIT's doctrine #5 says "fan out reads, **serialize writes** — one writer."
-That is the right rule, and until this file the kit shipped no mechanism for it:
-an adopter running a cron heartbeat *and* an interactive session has two drivers
-that can write the same files, and nothing told them how to stop. Doctrine #7
-("the log is audited independently") had `audit_log.py` behind it; #5 had a
-sentence. This is the missing half.
+The sibling iteration_lock.py is the only normal writer. This auditor uses that
+same strict parser and the same completed-scorecard predicate, so it cannot
+declare a lock orphaned when the writer would still refuse to release it.
 
-The protocol is one file, `.iteration.lock`, described in `CHARTER.template.md`:
-take it atomically before working, release it only **after** the LOG scorecard is
-appended. The fragile part is the release. A driver that dies mid-iteration --
-context exhaustion, a closed laptop, a crash -- never reaches its cleanup, and the
-lock simply stays. Every later driver then reads a lock that claims an iteration
-is in flight when nothing is running.
+Usage:
+    python LOOP/audit_lock.py                 # installed beside LOG.md
+    python tools/audit_lock.py path/to/LOOP   # audit an explicit hub
+    python LOOP/audit_lock.py --selftest
 
-Nothing notices, for a reason worth stating plainly: **the lock is gitignored.**
-It never appears in `git status`, never shows in a diff, and no review will ever
-surface it. Gitignored state needs an auditor *more* than tracked state, not less.
-
-The mechanical rule
--------------------
-Staleness can be decided with no heuristic at all:
-
-    **A lock naming an iteration that the LOG already records as COMPLETE is
-    provably orphaned.** That iteration is over; only its release step failed to
-    run. Two facts that cannot both be true of a live iteration.
-
-Age can never prove a lock dead -- a long iteration is legitimately slow -- so age
-is reported as ADVISORY and never fails this check on its own. Judging liveness by
-a recorded PID is worse than useless: the PID belongs to the shell that *wrote*
-the lock and exited milliseconds later, so a PID check reports "not running" for
-every lock, including live ones, and hands you a green light to collide.
-
-  ORPHANED  the lock names iteration N and `Iteration N COMPLETE` is in the LOG.
-  MALFORMED the lock carries no `iteration=` field, so no driver can reason about it.
-  advisory  old, but its iteration is NOT logged complete -- possibly a long run,
-            possibly a dead driver. Reported, never failed: this refuses to guess.
-  clean     no lock, or a lock for an iteration still genuinely in flight.
-
-Read-only. It never deletes a lock -- removing another driver's lock is exactly
-the collision it exists to prevent. The owning driver, or a human, releases it.
-
-Usage:  python tools/audit_lock.py [LOOP_DIR]      (default: current directory)
+Age is advisory only. A PID is diagnostic only. The tool never deletes,
+renames, repairs, quarantines, or steals a lock.
 """
 
+from __future__ import annotations
+
+import argparse
 import os
-import re
+from pathlib import Path
+import stat
 import sys
+import tempfile
 import time
 
-# Purely advisory: a long iteration is legitimate, so age never fails the check.
-ADVISORY_AGE_HOURS = 2.0
+from iteration_lock import (
+    LockValidationError,
+    MAX_LOCK_BYTES,
+    build_record,
+    completed_iterations,
+    completed_scorecards,
+    parse_record,
+    serialize_record,
+)
 
+
+LOOP = Path(__file__).resolve().parent
 LOCK_NAME = ".iteration.lock"
 LOG_NAME = "LOG.md"
+LOCK = LOOP / LOCK_NAME
+LOG = LOOP / LOG_NAME
+ADVISORY_AGE_HOURS = 2.0
 
 
-def parse_lock(text):
-    """`key=value` lines -> dict. Unknown keys are kept, never rejected."""
-    fields = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        fields[key.strip().lower()] = value.strip()
-    return fields
+def parse_lock(text: str) -> dict[str, str]:
+    """Parse only the canonical v1 record; ambiguous legacy text fails closed."""
+    return parse_record(text)
 
 
-def completed_iterations(log_text):
-    """Iteration numbers the LOG records as COMPLETE."""
-    return {int(n) for n in re.findall(r"^##\s.*?Iteration\s+(\d+)\s+COMPLETE", log_text, re.M)}
+def _fingerprint(stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
 
 
-def audit(lock_text, log_text, age_hours=0.0):
-    """Return (problems, notes). Pure: no clock, no filesystem, no git."""
-    problems, notes = [], []
-    fields = parse_lock(lock_text)
-    raw = fields.get("iteration", "")
+def _stable_bytes(path: Path) -> tuple[bytes, tuple[int, int, int, int, int]]:
+    """Read one bounded regular-file snapshot through one descriptor."""
+    path_before = path.lstat()
+    if not stat.S_ISREG(path_before.st_mode):
+        raise OSError(f"{path} is not a regular file")
+    flags = os.O_RDONLY
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags)
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        payload = bytearray()
+        while len(payload) <= MAX_LOCK_BYTES:
+            chunk = os.read(fd, min(4096, MAX_LOCK_BYTES + 1 - len(payload)))
+            if not chunk:
+                break
+            payload.extend(chunk)
+        after = os.fstat(fd)
+    finally:
+        os.close(fd)
+    if len(payload) > MAX_LOCK_BYTES:
+        raise OSError(f"{path} exceeds {MAX_LOCK_BYTES} bytes")
+    path_after = path.lstat()
+    identity = _fingerprint(before)
+    path_identity = lambda item: (item.st_dev, item.st_ino)
+    if (
+        identity != _fingerprint(after)
+        or path_identity(before) != path_identity(path_before)
+        or path_identity(before) != path_identity(path_after)
+    ):
+        raise OSError(f"{path} changed while it was being audited")
+    return bytes(payload), identity
 
-    if not raw.isdigit():
-        problems.append(
-            "MALFORMED: the lock carries no numeric `iteration=` field, so no driver can "
-            "tell which iteration holds it or whether that iteration ever finished"
-        )
-        return problems, notes
 
-    number = int(raw)
-    owner = fields.get("owner", "?")
-    state = fields.get("state", "?")
+def audit(
+    lock_text: str | None = None,
+    log_text: str | None = None,
+    age_hours: float | None = None,
+    lock_bytes: bytes | None = None,
+    *,
+    lock_path: Path = LOCK,
+    log_path: Path = LOG,
+    _after_log_read=None,
+) -> tuple[list[str], list[str]]:
+    """Return (problems, notes). Empty problems means the guard is coherent."""
+    if lock_text is not None and lock_bytes is not None:
+        raise ValueError("inject lock_text or lock_bytes, not both")
 
-    if number in completed_iterations(log_text):
-        problems.append(
-            f"ORPHANED: the lock is held for iteration {number} (owner={owner}, state={state}), "
-            f"but the LOG already records `Iteration {number} COMPLETE`. That iteration is over "
-            f"and only its release step failed to run -- the guard is now lying to every future "
-            f"driver. Release it (the owner or a human), then re-run this check."
-        )
-        return problems, notes
+    lock_path = Path(lock_path)
+    log_path = Path(log_path)
+    notes: list[str] = []
+    original_snapshot = None
+
+    if lock_text is None and lock_bytes is None:
+        if not os.path.lexists(lock_path):
+            return [], ["no lock present — no iteration claims to be mid-flight"]
+        try:
+            lock_bytes, identity = _stable_bytes(lock_path)
+            original_snapshot = (lock_bytes, identity)
+            age_hours = (time.time() - identity[3] / 1_000_000_000) / 3600.0
+        except OSError as exc:
+            return [f"UNREADABLE: lock exists but cannot be read safely: {exc}"], notes
+
+    if lock_bytes is not None:
+        try:
+            lock_text = lock_bytes.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            return [f"MALFORMED: lock is not strict UTF-8: {exc}"], notes
+
+    if log_text is None:
+        try:
+            log_text = log_path.read_text(encoding="utf-8", errors="strict")
+        except (OSError, UnicodeError) as exc:
+            return [f"UNVERIFIABLE: cannot read strict UTF-8 LOG at {log_path}: {exc}"], notes
+
+    if original_snapshot is not None:
+        if _after_log_read is not None:
+            _after_log_read(lock_path)
+        try:
+            current_snapshot = _stable_bytes(lock_path)
+        except OSError as exc:
+            return [f"CHANGED: lock changed during audit; rerun from fresh state: {exc}"], notes
+        if current_snapshot != original_snapshot:
+            return ["CHANGED: lock was replaced during audit; rerun from fresh state"], notes
+
+    try:
+        fields = parse_lock(lock_text or "")
+    except LockValidationError as exc:
+        return [f"MALFORMED: canonical lock schema violation: {exc}"], notes
+
+    number = int(fields["iteration"])
+    age_hours = 0.0 if age_hours is None else age_hours
+    releasable = completed_scorecards(log_text)
+    headings = completed_iterations(log_text)
+
+    if number in releasable:
+        return [
+            f"ORPHANED: iteration {number} (owner={fields['owner']}, "
+            f"lease_id={fields['lease_id']}) has a canonical COMPLETE scorecard. "
+            "The exact owner must release this lease; the auditor will not remove it."
+        ], notes
+
+    if number in headings:
+        return [
+            f"INCOMPLETE: LOG has an Iteration {number} COMPLETE heading but its "
+            "shipped/verified/learned/kaizen/queue scorecard is missing or blank. "
+            "Release is correctly refused; finish or correct the scorecard."
+        ], notes
 
     if age_hours >= ADVISORY_AGE_HOURS:
         notes.append(
-            f"advisory: lock for iteration {number} is {age_hours:.1f}h old and that iteration "
-            f"is not logged complete. Could be a long run or a dead driver -- this will not "
-            f"guess. Judge by activity (recent commits, recent mtimes), never by PID."
+            f"advisory: lock for iteration {number} is {age_hours:.1f}h old and the "
+            "iteration is not complete. It may be long-running or abandoned; verify "
+            "recent commits/session/file activity. PID alone is not authoritative."
         )
     else:
         notes.append(
-            f"lock held for iteration {number} ({age_hours:.1f}h old) -- an iteration is mid-flight"
+            f"lock held for iteration {number} ({age_hours:.1f}h old) — work is in progress"
         )
-    return problems, notes
+    return [], notes
 
 
-def main(argv):
-    loop_dir = argv[1] if len(argv) > 1 else "."
-    lock_path = os.path.join(loop_dir, LOCK_NAME)
-    log_path = os.path.join(loop_dir, LOG_NAME)
+def selftest() -> int:
+    """Prove live, orphaned, malformed, and clear directions in a temp hub."""
+    failures: list[str] = []
+    record = build_record(
+        iteration=1,
+        unit="self-test",
+        repo="example/project",
+        branch="feature/lock",
+        owner="selftest",
+        pid=1,
+        checkpoint="ready",
+        resume="finish",
+        started="2026-01-01T00:00:00Z",
+        lease_id="00000000-0000-4000-8000-000000000001",
+    )
+    payload = serialize_record(record)
+    unfinished = "# Loop Log\n"
+    completed = (
+        "# Loop Log\n\n## 2026-01-01 — Iteration 1 COMPLETE\n"
+        "**shipped:** fixture\n**verified:** fixture\n**learned:** fixture\n"
+        "**kaizen (outcome-grounded):** fixture\n**queue:** next\n"
+    )
 
-    print("=== concurrency-guard audit (a lock must not outlive its iteration) ===")
+    def check(label: str, condition: bool) -> None:
+        print(f"  {'PASS' if condition else 'FAIL'} {label}")
+        if not condition:
+            failures.append(label)
 
-    if not os.path.exists(lock_path):
-        print(f"  no {LOCK_NAME} in {loop_dir} -- no iteration claims to be mid-flight")
-        print("\n  PASS — nothing is holding the guard.")
-        return 0
+    check(
+        "canonical unfinished lease is coherent",
+        audit(lock_bytes=payload, log_text=unfinished)[0] == [],
+    )
+    check(
+        "canonical completed lease is orphaned",
+        any("ORPHANED" in p for p in audit(lock_bytes=payload, log_text=completed)[0]),
+    )
+    check(
+        "malformed bytes fail closed",
+        any("MALFORMED" in p for p in audit(lock_bytes=b"iteration=1\n", log_text=unfinished)[0]),
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        check(
+            "absent lock is clear",
+            audit(lock_path=root / LOCK_NAME, log_path=root / LOG_NAME)[0] == [],
+        )
 
-    try:
-        with open(lock_path, encoding="utf-8", errors="replace") as fh:
-            lock_text = fh.read()
-        with open(log_path, encoding="utf-8", errors="replace") as fh:
-            log_text = fh.read()
-    except OSError as e:
-        print(f"  cannot read the guard's files: {e}")
+    if failures:
+        print(f"\n{len(failures)} concurrency-audit self-test(s) failed")
+        return 1
+    print("\nAll concurrency-audit self-tests passed.")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("loop_dir", nargs="?", type=Path, default=LOOP)
+    parser.add_argument("--selftest", action="store_true")
+    args = parser.parse_args(argv[1:])
+    if args.selftest:
+        if args.loop_dir != LOOP:
+            parser.error("--selftest does not accept LOOP_DIR")
+        return selftest()
+
+    loop_dir = args.loop_dir
+    if not loop_dir.is_dir():
+        print(f"invalid LOOP_DIR (directory does not exist): {loop_dir}", file=sys.stderr)
         return 2
-
-    age_hours = (time.time() - os.path.getmtime(lock_path)) / 3600.0
-    problems, notes = audit(lock_text, log_text, age_hours)
-
-    for n in notes:
-        print("  ", n)
-    if not problems:
-        print("\n  PASS — the guard reflects a real, unfinished iteration.")
-        return 0
-    print()
-    for p in problems:
-        print("  FAIL:", p)
-    return 1
+    lock_path = loop_dir / LOCK_NAME
+    log_path = loop_dir / LOG_NAME
+    if not log_path.is_file():
+        print(
+            f"invalid LOOP_DIR (regular {LOG_NAME} is missing): {loop_dir}",
+            file=sys.stderr,
+        )
+        return 2
+    problems, notes = audit(lock_path=lock_path, log_path=log_path)
+    print("=== concurrency-guard audit ===")
+    for note in notes:
+        print("  ", note)
+    if problems:
+        for problem in problems:
+            print("  FAIL:", problem)
+        return 1
+    if os.path.lexists(lock_path):
+        print("  PASS — canonical lease and LOG agree that work remains in progress.")
+    else:
+        print("  PASS — no lock is holding the guard.")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    raise SystemExit(main(sys.argv))

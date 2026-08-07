@@ -31,27 +31,49 @@ On a usage-limit error: pause gracefully, resume on window reset, never retry-sp
 ## Iteration protocol
 - Read LOG.md first (last entry = where we left off). Verify external state before trusting memory.
 - Do one meaningful unit of work. Verify it (tests / real runner / live probe) before calling it done.
-- Append a LOG.md entry: `shipped / learned / kaizen / queue`.
+- Append a dated `YYYY-MM-DD — Iteration N COMPLETE` LOG.md scorecard
+  (`YYYY-MM-DD/DD — ...` is also canonical for a same-month overnight range):
+  `shipped / verified / learned / kaizen / queue`.
 - Re-arm the next iteration. Stop when [OWNER] says stop.
 
-## Concurrency guard (only needed once more than one driver can run)
-A cron heartbeat plus an interactive session is two writers, and doctrine #5 says
-serialize them. One file does it: `LOOP/.iteration.lock`.
+## Concurrency guard (required once more than one driver can run)
+A heartbeat plus an interactive session is two writers. The only normal writer
+for `LOOP/.iteration.lock` is the shipped CLI; never hand-write, overwrite,
+rename, or directly delete the lock.
 
-- **Take it atomically** before doing any work. If it already exists and is
-  younger than [30] minutes, another driver is mid-flight: skip this fire, log
-  nothing, exit. A skip is the guard working, not an error.
-- **Release it only AFTER the LOG scorecard is appended** — never before, or a
-  crash between the two leaves a lock over finished work.
-- Record enough to reason about it: `iteration=`, `owner=`, `state=`, and a
-  `resume=` line saying what a successor should pick up.
-- **A recorded PID is NOT a liveness signal.** It belongs to the shell that wrote
-  the lock and exited milliseconds later, so a PID check reports "not running"
-  for *every* lock — including live ones — and hands you a green light to
-  collide. Judge liveness by lock **age** plus **evidence of activity** (recent
-  commits, recent file mtimes).
-- **Gitignore the lock** (it is runtime state, not memory) — and precisely
-  because it is gitignored, no diff or review will ever show it went stale, so
-  audit it: `python tools/audit_lock.py LOOP/`. A lock naming an iteration the
-  LOG already records COMPLETE is *provably* orphaned, which is a fact rather
-  than a guess about age.
+1. Read before choosing work:
+
+   ```bash
+   python LOOP/iteration_lock.py status
+   ```
+
+   Exit 0 means clear. Exit 3 prints the complete resumable tuple. A young lock
+   means skip quietly. For an old lock, use read-only age, recent commit, session,
+   and file-activity evidence before resuming the **exact** iteration/unit/repo/
+   checkpoint under its original owner and `lease_id`. PID is diagnostic, never
+   authoritative. A malformed lock is a human-approved reversible quarantine
+   gate; preserve it and ask.
+
+2. After selecting one new unit, acquire exclusively and retain the emitted
+   `lease_id`:
+
+   ```bash
+   python LOOP/iteration_lock.py acquire --iteration <N> --unit "<unit>" --repo "<repo>" --branch "<branch>" --owner <owner> --pid <PID> --checkpoint "<checkpoint>" --resume "<resume>"
+   ```
+
+   A collision/refusal means stop without logging. The CLI has no force, steal,
+   overwrite, age, or PID-liveness path.
+
+3. Close in two phases: while the lease is held, make content gates green and
+   run `python LOOP/audit_lock.py`. Then append the dated COMPLETE scorecard
+   with all five fields and commit the hub state. Only then release the exact
+   tuple and confirm the no-lock state:
+
+   ```bash
+   python LOOP/iteration_lock.py release --iteration <N> --owner <original-owner> --lease-id <lease_id>
+   python LOOP/audit_lock.py
+   ```
+
+   Release refusal is a stop condition, never permission for manual deletion.
+   The mechanism is a cooperative local-filesystem guard, not a distributed lock
+   or a security boundary for hostile writers.

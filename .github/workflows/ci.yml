@@ -12,9 +12,10 @@ jobs:
     # LOOPKIT ships both stdlib control code and Markdown operating doctrine.
     # The same suite proves Graph safety invariants and keeps README/template
     # claims synchronized with the files a user actually copies.
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7

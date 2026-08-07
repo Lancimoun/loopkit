@@ -141,6 +141,42 @@ class TemplatesAreUsable(unittest.TestCase):
             "README's Quickstart tells users to fill them in.",
         )
 
+    def test_multi_driver_template_invokes_the_canonical_writer(self):
+        charter = os.path.join(TEMPLATE_DIR, "CHARTER.template.md")
+        with open(charter, encoding="utf-8") as fh:
+            body = fh.read()
+        self.assertIn("python LOOP/iteration_lock.py status", body)
+        self.assertIn("python LOOP/iteration_lock.py acquire", body)
+        self.assertIn("python LOOP/iteration_lock.py release", body)
+        self.assertIn("lease_id", body)
+        self.assertNotIn("Record enough to reason about it", body)
+
+    def test_log_template_closes_an_iteration_canonically(self):
+        path = os.path.join(TEMPLATE_DIR, "LOG.template.md")
+        with open(path, encoding="utf-8") as fh:
+            body = fh.read()
+        self.assertRegex(
+            body,
+            r"(?m)^## \[YYYY-MM-DD\] — Iteration \[N\] COMPLETE\b",
+            "the leased releaser cannot accept a scorecard whose heading omits COMPLETE",
+        )
+        self.assertIn("**verified:**", body)
+
+    def test_quickstart_copies_the_lock_writer_and_auditor(self):
+        body = readme()
+        self.assertIn("tools/iteration_lock.py", body)
+        self.assertIn("tools/audit_lock.py", body)
+        self.assertIn("tools/audit_log.py", body)
+        self.assertRegex(body, r'HUB="[^"]+"')
+        self.assertIn('"$HUB/LOOP/iteration_lock.py"', body)
+        self.assertIn("/LOOP/.iteration.lock", body)
+        for name in ("CHARTER", "LOG", "FLEET", "GOLDEN", "CAPTIONS"):
+            self.assertRegex(
+                body,
+                rf'{name}\.template\.md.*"\$HUB/LOOP/{name}\.md"',
+                f"Quickstart must install {name}.md rather than preserve the .template suffix",
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -30,12 +30,14 @@ LOOPKIT moves the agent's memory, rules, and scorecard **onto disk**, where a cr
 
 ## The five files
 
-Copy `template/` into `<your-hub>/LOOP/`. That is the whole system — no runtime, no dependencies, nothing to install.
+LOOPKIT's durable state is five plain-Markdown files. Three Python 3.11+,
+stdlib-only control tools make the multi-writer boundary executable; there is no
+package install, service, or database.
 
 | File | Role |
 |---|---|
 | `CHARTER.md` | The law — mandate, hard rails, operating doctrine, the owner's schedule, token budget |
-| `LOG.md` | Append-only history — every iteration scored `shipped / learned / kaizen / queue`, with a pinned Morning Briefing of decisions only the human can make |
+| `LOG.md` | Append-only history — every completed iteration scored `shipped / verified / learned / kaizen / queue`, with a pinned Morning Briefing of decisions only the human can make |
 | `FLEET.md` | State — every project graded A–F; grades order the work queue |
 | `GOLDEN.md` | The exam — frozen regression tasks with verifiable pass criteria, so "getting better" is a number, not a feeling |
 | `CAPTIONS.md` | The airlock — everything meant for the public drafts here and **never leaves without the human** |
@@ -52,9 +54,9 @@ Research-grounded, and battle-tested on day one.
 2. **Self-critique only counts with an external signal** — a lesson is logged only when attached to a green test, a landed push, or a revert ([arXiv:2310.01798](https://arxiv.org/abs/2310.01798): ungrounded reflection adds noise).
 3. **Append, never rewrite, memory files.**
 4. **Recurring lessons become skills** — procedural memory with trigger-style descriptions and a Gotchas section grown from real failures.
-5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer. Once a cron heartbeat *and* an interactive session can both run, "one writer" needs a mechanism: `CHARTER.template.md` specifies the `.iteration.lock` protocol, and `tools/audit_lock.py` enforces it — a lock naming an iteration the log already records COMPLETE is *provably* orphaned, which beats guessing from age. (A recorded PID is never a liveness signal: it belongs to the shell that wrote the lock and exited milliseconds later, so it reports "not running" for every lock, live ones included.)
+5. **Fan out reads, serialize writes** — parallel subagents only for independent read-only breadth; one writer. Once a heartbeat *and* an interactive session can both run, "one writer" needs a mechanism: `tools/iteration_lock.py` owns one canonical, exclusive, leased `.iteration.lock` record; `tools/audit_lock.py` reads it with the same strict parser and the same COMPLETE-scorecard predicate. A PID is useful context but never sufficient liveness evidence.
 6. **One unit of verified work per iteration; test-gated commits.**
-7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, the mandated `shipped/learned/kaizen/queue` per entry, a briefing that isn't stale). The loop does not grade its own homework.
+7. **The log is audited independently** — `tools/audit_log.py` checks the log against its own rules (unique + monotonic iterations, explicit COMPLETE headings, the mandated `shipped/verified/learned/kaizen/queue` per entry, and a briefing that isn't stale). The loop does not grade its own homework.
 8. **Caps are the real stop** — cadence and token budgets are enforced; completion claims are advisory.
 9. **Presentation is not provenance** — a number invites checking; a name in backticks merely *looks* checked, and that appearance is why nobody re-reads it. `tools/audit_prose_claims.py` resolves every backticked identifier in a document against the **AST** of the code it describes. It exists because a real fleet dashboard listed a library's four states, three of which had never been written — plausible names, invented rather than read, green for thirteen iterations. **A mention is not a definition**: the first version searched raw text, so a fabricated name was validated by the test written to guard against it. Evidence that can be satisfied by the sentence denying a claim is not evidence.
 10. **Re-measure a queued item's premise before building it** — a plan ages against both the code and the tool that produced it. Five consecutive queue items in the reference loop were withdrawn or re-planned this way, including one whose *technique* was wrong while its target was right. Rank work by what it **unlocks**, never by what it costs: a cheap item that frees nothing outranks nothing, and "frees nothing" is a stop signal rather than a smaller win. An autonomous loop's real failure mode is not stopping too early — it is never stopping.
@@ -62,14 +64,37 @@ Research-grounded, and battle-tested on day one.
 ## Quickstart
 
 ```bash
-# 1. Copy the five files into your project hub
-cp -r loopkit/template/ <your-hub>/LOOP/
+# Run these commands from the root of a cloned LOOPKIT repository.
+HUB="/absolute/path/to/your-hub"
+
+# 1. Install the five state files under their live names.
+mkdir -p "$HUB/LOOP"
+cp template/CHARTER.template.md "$HUB/LOOP/CHARTER.md"
+cp template/LOG.template.md "$HUB/LOOP/LOG.md"
+cp template/FLEET.template.md "$HUB/LOOP/FLEET.md"
+cp template/GOLDEN.template.md "$HUB/LOOP/GOLDEN.md"
+cp template/CAPTIONS.template.md "$HUB/LOOP/CAPTIONS.md"
+
+# 2. Install the control tools beside LOG.md.
+cp tools/iteration_lock.py "$HUB/LOOP/iteration_lock.py"
+cp tools/audit_lock.py "$HUB/LOOP/audit_lock.py"
+cp tools/audit_log.py "$HUB/LOOP/audit_log.py"
+
+# 3. Keep the runtime lease out of versioned memory.
+printf '\n/LOOP/.iteration.lock\n' >> "$HUB/.gitignore"
+
+# 4. Prove the installed bundle from the hub root.
+cd "$HUB"
+python LOOP/iteration_lock.py status
+python LOOP/iteration_lock.py --selftest
+python LOOP/audit_lock.py --selftest
+python LOOP/audit_log.py
 ```
 
-2. Fill the bracketed sections of `CHARTER.md` — mandate, rails, schedule, budget.
-3. Add the standing-mandate stanza from `template/CLAUDE.snippet.md` to your project's `CLAUDE.md`, so any future session self-bootstraps.
-4. Start it: `/loop` + your mandate (self-paced), or an interval (`/loop 25m …`). The loop reads `LOG.md`, works the `FLEET.md` queue, logs its scorecard, and re-arms.
-5. Batch every human decision into the Morning Briefing. **Never let the loop block on you.**
+5. Fill the bracketed sections of `CHARTER.md` — mandate, rails, schedule, budget.
+6. Add the standing-mandate stanza from `template/CLAUDE.snippet.md` to your project's `CLAUDE.md`, so any future session self-bootstraps.
+7. Start it: `/loop` + your mandate (self-paced), or an interval (`/loop 25m …`). The loop reads `LOG.md`, works the `FLEET.md` queue, acquires exactly one unit, and follows the charter's two-phase close.
+8. Batch every human decision into the Morning Briefing. **Never let the loop block on you.**
 
 ## The Graph layer
 
@@ -89,7 +114,7 @@ and obtain the authorization set from an authenticated approval boundary.
 
 ## What CI enforces
 
-The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER.template.md` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against. The optional Graph engine ships with its own invariant tests (`tests/test_graph.py`), and the concurrency guard's auditor with its own (`tests/test_audit_lock.py`) — both discovered by the same `unittest` run. The lock tests deliberately pin the *discriminating pair*: a **fresh** lock over an already-COMPLETE iteration is caught, while an **old** lock over an unfinished one is not — an age-threshold implementation gets both wrong, and either mistake is expensive (a collision, or a loop deadlocked on a lock nobody holds).
+The suite runs on every push and locks LOOPKIT's own README-truth rule *on LOOPKIT*: the file table above must agree with `template/` in both directions, the spelled-out count must match, cited paths must resolve, the experience-report PDF must be over 1 KB, and the `CHARTER.template.md` placeholders must stay intact. Proven red-first against three drift modes — because a kit about honest self-measurement that could not measure itself would be the joke it warns against. The optional Graph engine ships with invariant tests (`tests/test_graph.py`). The concurrency suite proves canonical UTF-8/LF bytes, process-level exclusive acquisition, fail-closed malformed/partial state, exact leased release, hostile Markdown examples, copied-bundle pathing, and stable CLI exits (`tests/test_iteration_lock.py`, `tests/test_audit_lock.py`). Auditor and releaser share the same strict completion predicate: a **fresh** lock over a full COMPLETE scorecard is orphaned, while an **old** lock over unfinished work is advisory only.
 
 ## Provenance
 

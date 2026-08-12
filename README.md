@@ -97,6 +97,14 @@ Extracted from a real day-one build: **14 iterations, 10 commits across 6 repos*
 
 Patterns it stands on: Ralph loops ([ghuntley.com/ralph](https://ghuntley.com/ralph)), ACE delta-updates ([arXiv:2510.04618](https://arxiv.org/abs/2510.04618)), Voyager skill libraries ([arXiv:2305.16291](https://arxiv.org/abs/2305.16291)), Anthropic's multi-agent economics, and the MAST failure taxonomy ([arXiv:2503.13657](https://arxiv.org/abs/2503.13657)).
 
+
+## Further reading
+
+This loop is the system both of these were written from — every incident in them is a real cycle in its log.
+
+- [**Build an AI system that can be proven wrong**](https://lancimoun.github.io/writing/proven-wrong.html) — the prediction ledger this repo implements, and why the hit rate is published and never gated.
+- [**Your AI agent's tests are lying to you**](https://lancimoun.github.io/writing/fake-tests.html) — five ways a check passes while verifying nothing, all five found in this loop's own gates.
+
 ---
 
 <p align="center"><sub>MIT · Built by <a href="https://github.com/Lancimoun">Architect L.</a> with Claude Code</sub></p>
